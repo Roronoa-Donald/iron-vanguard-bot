@@ -1,0 +1,5 @@
+sdk/
+replays/
+__pycache__/
+*.py[cod]
+.env
