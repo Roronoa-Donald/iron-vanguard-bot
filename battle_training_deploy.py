@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import pathlib
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -22,7 +24,7 @@ KEY_FILE = pathlib.Path.home() / ".config" / "battle-training" / "key"
 BOT_SRC = pathlib.Path(__file__).resolve().parent / "iron-vanguard-bot.js"
 
 
-def api_call(path: str, method: str = "GET", payload=None, key: str | None = None):
+def api_call(path: str, method: str = "GET", payload=None, key: str | None = None, retries: int = 5):
     url = API_BASE + path
     headers = {
         "User-Agent": "IronVanguardDeploy/1.0 (https://github.com/Roronoa-Donald)",
@@ -34,19 +36,37 @@ def api_call(path: str, method: str = "GET", payload=None, key: str | None = Non
         headers["Content-Type"] = "application/json"
     if key:
         headers["Authorization"] = f"Bearer {key}"
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-            return resp.status, json.loads(raw) if raw.strip() else {}
-    except urllib.error.HTTPError as exc:
-        raw = exc.read().decode("utf-8", errors="replace")
-        exc.close()
+
+    last_code, last_body = 0, {}
+    for attempt in range(1, retries + 1):
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
-            body = json.loads(raw)
-        except Exception:
-            body = {"raw": raw}
-        return exc.code, body
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                return resp.status, json.loads(raw) if raw.strip() else {}
+        except urllib.error.HTTPError as exc:
+            raw = exc.read().decode("utf-8", errors="replace")
+            exc.close()
+            try:
+                body = json.loads(raw)
+            except Exception:
+                body = {"raw": raw}
+            last_code, last_body = exc.code, body
+            if exc.code in (429, 500, 502, 503, 504) and attempt < retries:
+                wait = attempt * 4
+                print(f"  [retry {attempt}/{retries-1}] {method} {path} returned HTTP {exc.code}; waiting {wait}s...")
+                time.sleep(wait)
+                continue
+            return exc.code, body
+        except urllib.error.URLError as exc:
+            last_code, last_body = 0, {"error": str(exc)}
+            if attempt < retries:
+                wait = attempt * 4
+                print(f"  [retry {attempt}/{retries-1}] network error ({exc}); waiting {wait}s...")
+                time.sleep(wait)
+                continue
+            return last_code, last_body
+    return last_code, last_body
 
 
 def load_key() -> str | None:
@@ -58,6 +78,10 @@ def load_key() -> str | None:
 def save_key(key: str) -> None:
     KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
     KEY_FILE.write_text(key.strip() + "\n", encoding="utf-8")
+    try:
+        os.chmod(KEY_FILE, 0o600)
+    except OSError:
+        pass
 
 
 def main() -> None:

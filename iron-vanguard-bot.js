@@ -9,11 +9,13 @@
 //      - Scout hunts enemy drones (anti-air!), grabs flanks early, supports mid-map push at tick 500
 //   2. Precomputed 4-connected BFS distance fields in hello(h) respecting h.rules.terrainSpeed[class] > 0
 //      (handles terrain class 8 buildings cleanly without diagonal corner clipping)
-//   3. Contact memory (20 s), shell lead prediction, artillery incoming dodge, and anti-deadlock unsticking.
+//   3. Contact memory (18 s), shell lead prediction, artillery incoming dodge, and anti-deadlock unsticking.
 
 const FP = 65536;
 const FULL = 4096;
 const HALF = 2048;
+const DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const DRIVE_OFFSETS = [0, 256, -256, 512, -512, 768, -768, 1024, -1024];
 
 let rules, map, side, W, H;
 let passGrid;          // Uint8Array: 1 if hull passable (terrainSpeed > 0), 0 otherwise
@@ -57,8 +59,7 @@ function isPosPassable(x, y) {
   return isTilePassable(Math.floor(x / FP), Math.floor(y / FP));
 }
 
-// 4-connected BFS distance field from a goal tile (costs 10 on road, 14 plain/bridge, 22 forest/ford)
-// Uses bucketed dial-like / simple BFS in Int16Array for ultra-fast QuickJS hello() execution
+// 4-connected BFS distance field from a goal tile (unweighted steps in Int16Array for fast QuickJS hello())
 function buildBfsField(goalTx, goalTy) {
   const N = W * H;
   const distArr = new Int16Array(N);
@@ -143,10 +144,9 @@ function fieldHeading(field, ux, uy, fallbackGoal) {
   for (let step = 0; step < 3; step++) {
     let bestScore = field[by * W + bx] * 10 - (clearance[by * W + bx] > 1 ? 2 : 0);
     let nx = bx, ny = by;
-    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
     for (let i = 0; i < 4; i++) {
-      const cx = bx + dirs[i][0];
-      const cy = by + dirs[i][1];
+      const cx = bx + DIRS4[i][0];
+      const cy = by + DIRS4[i][1];
       if (cx < 0 || cy < 0 || cx >= W || cy >= H) continue;
       const idx = cy * W + cx;
       if (!passGrid[idx]) continue;
@@ -269,9 +269,8 @@ function computeGroundDrive(u, spec, wantAngle, preferReverse) {
   // Verify immediate forward tile is passable; fan out slightly if heading clips a wall
   let finalWant = wantAngle;
   const checkDist = FP * 1.35;
-  const offsets = [0, 256, -256, 512, -512, 768, -768, 1024, -1024];
-  for (let i = 0; i < offsets.length; i++) {
-    const cand = (wantAngle + offsets[i]) & (FULL - 1);
+  for (let i = 0; i < DRIVE_OFFSETS.length; i++) {
+    const cand = (wantAngle + DRIVE_OFFSETS[i]) & (FULL - 1);
     const rad = (cand / FULL) * 2 * Math.PI;
     const nx = u.x + Math.cos(rad) * checkDist;
     const ny = u.y + Math.sin(rad) * checkDist;
@@ -441,11 +440,16 @@ globalThis.controller = {
 
     const units = [];
     const aliveContacts = o.contacts;
-    const livingFriendly = o.units.filter(u => u.alive);
 
     // Find our missile carrier to help drone orbit near lockable targets
-    const myMissile = livingFriendly.find(u => u.kind === "missile" && (u.ammo === -1 || u.ammo > 0));
-    const myMbt = livingFriendly.find(u => u.kind === "mbt");
+    let myMissile = null;
+    for (let i = 0; i < o.units.length; i++) {
+      const u = o.units[i];
+      if (u.alive && u.kind === "missile" && (u.ammo === -1 || u.ammo > 0)) {
+        myMissile = u;
+        break;
+      }
+    }
 
     for (let i = 0; i < o.units.length; i++) {
       const u = o.units[i];

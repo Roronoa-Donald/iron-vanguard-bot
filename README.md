@@ -2,7 +2,7 @@
 
 A custom zero-dependency JavaScript tank commander built for **[battle.training](https://battle.training)** Season 3 ("Combined Arms", rules `s3.0.1`: Nature, City, and Giant Bridge maps).
 
-Live ladder profile: `https://battle.training/bots/iron-vanguard` *(update after running `battle_training_deploy.py`)*
+Live ladder profile: `https://battle.training/bots/iron-vanguard-rd`
 
 ---
 
@@ -51,5 +51,5 @@ node local-test.mjs ../iron-vanguard-bot.js --rules s3 --seeds 10 --vs brawler,h
 ## Deploy to battle.training
 
 ```bash
-python battle_training_deploy.py --handle roronoa_donald --email YOUR_EMAIL --bot iron-vanguard
+python3 battle_training_deploy.py --handle roronoa_donald --email YOUR_EMAIL --bot iron-vanguard-rd
 ```
